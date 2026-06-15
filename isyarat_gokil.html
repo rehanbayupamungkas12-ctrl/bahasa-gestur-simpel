@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Bahasa Isyarat - Halo & Gokil 🤙</title>
+    <style>
+        body {
+            margin: 0;
+            background: #0a0f1e;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .container {
+            position: relative;
+            width: 100%;
+            max-width: 640px;
+            border-radius: 24px;
+            overflow: hidden;
+            background: #000;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+        }
+        video {
+            width: 100%;
+            transform: scaleX(-1);
+            display: block;
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            left: 0;
+            right: 0;
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            z-index: 20;
+            padding: 10px;
+        }
+        button {
+            background: #ff4757;
+            border: none;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 40px;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .record-btn {
+            background: #e74c3c;
+        }
+        .stop-btn {
+            background: #2c3e50;
+            display: none;
+        }
+        .status-badge {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            background: #ffb347;
+            color: #1e2a3a;
+            padding: 6px 14px;
+            border-radius: 40px;
+            font-weight: bold;
+            font-size: 12px;
+            z-index: 20;
+        }
+        .info-panel {
+            position: absolute;
+            bottom: 90px;
+            left: 16px;
+            right: 16px;
+            background: rgba(0,0,0,0.75);
+            backdrop-filter: blur(8px);
+            border-radius: 40px;
+            padding: 8px 16px;
+            color: white;
+            font-size: 12px;
+            text-align: center;
+            z-index: 20;
+        }
+        .recording-indicator {
+            position: absolute;
+            top: 16px;
+            left: 16px;
+            background: red;
+            color: white;
+            padding: 5px 12px;
+            border-radius: 30px;
+            font-weight: bold;
+            font-size: 12px;
+            animation: blink 1s infinite;
+            display: none;
+            z-index: 20;
+        }
+        @keyframes blink {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <video id="webcam" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    
+    <div class="recording-indicator" id="recIndicator">🔴 RECORDING</div>
+    <div class="status-badge" id="statusLabel">Memuat...</div>
+    <div class="info-panel" id="infoMessage">Sentuh layar untuk izin suara</div>
+    
+    <div class="controls">
+        <button class="record-btn" id="recordBtn">🎥 REKAM (suara terekam)</button>
+        <button class="stop-btn" id="stopBtn">⏹️ BERHENTI</button>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+(async function() {
+    // ========== AUDIO DENGAN LINK BARU ANDA ==========
+    const haloSuara = new Audio('https://c.top4top.io/m_38184e96c1.mp3');  // Halo
+    const gokilSuara = new Audio('https://f.top4top.io/m_3818002jb1.mp3'); // Gokil (file baru)
+    
+    haloSuara.preload = 'auto';
+    gokilSuara.preload = 'auto';
+    
+    let suaraDiizinkan = false;
+    let gestureTerakhir = "";
+    let waktuTerakhirGesture = 0;
+    
+    // ========== ELEMEN ==========
+    const video = document.getElementById('webcam');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusLabel = document.getElementById('statusLabel');
+    const infoMessage = document.getElementById('infoMessage');
+    const recordBtn = document.getElementById('recordBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const recIndicator = document.getElementById('recIndicator');
+    
+    // ========== REKAMAN ==========
+    let mediaRecorder;
+    let recordedChunks = [];
+    let combinedStream;
+    
+    function playHalo() {
+        if(!suaraDiizinkan) {
+            infoMessage.innerText = "🔇 Sentuh layar dulu!";
+            return;
+        }
+        haloSuara.currentTime = 0;
+        haloSuara.play().catch(e => console.log("Error play halo:", e));
+        infoMessage.innerText = "✋ HALO!";
+        setTimeout(() => {
+            if(infoMessage.innerText === "✋ HALO!") 
+                infoMessage.innerText = "Tunjukkan gestur";
+        }, 1200);
+    }
+    
+    function playGokil() {
+        if(!suaraDiizinkan) {
+            infoMessage.innerText = "🔇 Sentuh layar dulu!";
+            return;
+        }
+        gokilSuara.currentTime = 0;
+        gokilSuara.play().catch(e => console.log("Error play gokil:", e));
+        infoMessage.innerText = "🤙 GOKIL!";
+        setTimeout(() => {
+            if(infoMessage.innerText === "🤙 GOKIL!") 
+                infoMessage.innerText = "Tunjukkan gestur";
+        }, 1200);
+    }
+    
+    function aktifkanSuara() {
+        if(suaraDiizinkan) return;
+        suaraDiizinkan = true;
+        infoMessage.innerText = "✅ Suara aktif! ✋ = Halo, 🤙 = Gokil";
+        haloSuara.play().then(() => haloSuara.pause()).catch(e=>console.log);
+        gokilSuara.play().then(() => gokilSuara.pause()).catch(e=>console.log);
+        document.body.removeEventListener('touchstart', aktifkanSuara);
+        document.body.removeEventListener('click', aktifkanSuara);
+    }
+    document.body.addEventListener('touchstart', aktifkanSuara);
+    document.body.addEventListener('click', aktifkanSuara);
+    
+    // Deteksi telapak terbuka (✋)
+    function isPalmOpen(landmarks) {
+        const tipIndices = [4, 8, 12, 16, 20];
+        const mcpIndices = [2, 5, 9, 13, 17];
+        let extendedCount = 0;
+        for(let i=0; i<tipIndices.length; i++) {
+            const tip = landmarks[tipIndices[i]];
+            const mcp = landmarks[mcpIndices[i]];
+            if(i === 0) {
+                if(tip.x > mcp.x + 0.02) extendedCount++;
+            } else {
+                if(tip.y < mcp.y - 0.03) extendedCount++;
+            }
+        }
+        return extendedCount >= 4;
+    }
+    
+    // Deteksi 🤙 Shaka sign (ibu jari + kelingking lurus, telunjuk, tengah, manis ngepal)
+    function isShakaSign(landmarks) {
+        const thumbTip = landmarks[4];
+        const thumbIP = landmarks[3];
+        const pinkyTip = landmarks[20];
+        const pinkyPIP = landmarks[18];
+        
+        const indexTip = landmarks[8];
+        const indexPIP = landmarks[6];
+        const middleTip = landmarks[12];
+        const middlePIP = landmarks[10];
+        const ringTip = landmarks[16];
+        const ringPIP = landmarks[14];
+        
+        const thumbExtended = Math.abs(thumbTip.x - thumbIP.x) > 0.045;
+        const pinkyExtended = pinkyTip.y < pinkyPIP.y - 0.02;
+        
+        const indexFolded = indexTip.y > indexPIP.y + 0.02;
+        const middleFolded = middleTip.y > middlePIP.y + 0.02;
+        const ringFolded = ringTip.y > ringPIP.y + 0.02;
+        
+        return thumbExtended && pinkyExtended && indexFolded && middleFolded && ringFolded;
+    }
+    
+    // ========== MEDIAPIPE HANDS ==========
+    const hands = new Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+    
+    hands.setOptions({
+        maxNumHands: 1,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+    });
+    
+    hands.onResults((results) => {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        
+        if(results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+            const landmarks = results.multiHandLandmarks[0];
+            const isShaka = isShakaSign(landmarks);
+            const isPalm = isPalmOpen(landmarks);
+            
+            // Warna landmark: pink neon untuk Shaka, hijau untuk lainnya
+            ctx.fillStyle = isShaka ? "#ff00cc" : "#00ffaa";
+            for(let lm of landmarks) {
+                ctx.beginPath();
+                ctx.arc(lm.x * canvas.width, lm.y * canvas.height, 5, 0, 2*Math.PI);
+                ctx.fill();
+                ctx.strokeStyle = "white";
+                ctx.stroke();
+            }
+            
+            const now = Date.now();
+            
+            if(now - waktuTerakhirGesture > 1300) {
+                if(isPalm && gestureTerakhir !== "palm") {
+                    gestureTerakhir = "palm";
+                    waktuTerakhirGesture = now;
+                    playHalo();
+                    statusLabel.innerHTML = "✋ HALO!";
+                    setTimeout(() => {
+                        if(statusLabel.innerHTML === "✋ HALO!") 
+                            statusLabel.innerHTML = "Tangan terdeteksi";
+                    }, 1000);
+                }
+                else if(isShaka && gestureTerakhir !== "shaka") {
+                    gestureTerakhir = "shaka";
+                    waktuTerakhirGesture = now;
+                    playGokil();
+                    statusLabel.innerHTML = "🤙 GOKIL! 🤙";
+                    setTimeout(() => {
+                        if(statusLabel.innerHTML === "🤙 GOKIL! 🤙") 
+                            statusLabel.innerHTML = "Tangan terdeteksi";
+                    }, 1000);
+                }
+                else if(isPalm) {
+                    statusLabel.innerHTML = "✋ Telapak terbuka";
+                } else if(isShaka) {
+                    statusLabel.innerHTML = "🤙 Shaka sign (Gokil!)";
+                } else {
+                    statusLabel.innerHTML = "Tangan terdeteksi";
+                    gestureTerakhir = "";
+                }
+            }
+        } else {
+            statusLabel.innerHTML = "Tidak ada tangan";
+            gestureTerakhir = "";
+        }
+    });
+    
+    // ========== KAMERA + STREAM ==========
+    const videoStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    video.srcObject = videoStream;
+    await video.play();
+    
+    const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    
+    combinedStream = new MediaStream();
+    videoStream.getVideoTracks().forEach(track => combinedStream.addTrack(track));
+    micStream.getAudioTracks().forEach(track => combinedStream.addTrack(track));
+    
+    const camera = new Camera(video, {
+        onFrame: async () => {
+            await hands.send({image: video});
+        },
+        width: 640,
+        height: 480
+    });
+    camera.start();
+    
+    statusLabel.innerHTML = "Siap! ✋ = Halo, 🤙 = Gokil";
+    infoMessage.innerText = "✅ Sentuh layar dulu, lalu coba gestur 🤙";
+    
+    // ========== REKAM ==========
+    recordBtn.onclick = () => {
+        if(mediaRecorder && mediaRecorder.state === "recording") return;
+        recordedChunks = [];
+        mediaRecorder = new MediaRecorder(combinedStream, { mimeType: 'video/webm' });
+        
+        mediaRecorder.ondataavailable = (event) => {
+            if(event.data.size > 0) recordedChunks.push(event.data);
+        };
+        
+        mediaRecorder.onstop = () => {
+            const blob = new Blob(recordedChunks, { type: 'video/webm' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `isyarat_${Date.now()}.webm`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            recIndicator.style.display = 'none';
+            infoMessage.innerText = "✅ Video tersimpan! 🤙";
+            setTimeout(() => {
+                if(infoMessage.innerText.includes("tersimpan")) 
+                    infoMessage.innerText = "Tunjukkan gestur";
+            }, 2000);
+        };
+        
+        mediaRecorder.start();
+        recordBtn.style.display = 'none';
+        stopBtn.style.display = 'inline-block';
+        recIndicator.style.display = 'inline-block';
+        infoMessage.innerText = "🔴 Merekam... Lakukan gestur gokil! 🤙";
+    };
+    
+    stopBtn.onclick = () => {
+        if(mediaRecorder && mediaRecorder.state === "recording") {
+            mediaRecorder.stop();
+        }
+        recordBtn.style.display = 'inline-block';
+        stopBtn.style.display = 'none';
+        recIndicator.style.display = 'none';
+    };
+    
+    video.addEventListener('loadedmetadata', () => {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+    });
+})();
+</script>
+</body>
+</html>
